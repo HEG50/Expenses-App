@@ -1,0 +1,44 @@
+<!doctype html><html lang="en-GB"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self' data: blob:">
+<title>Expenses</title><link rel="manifest" href="manifest.json">
+<style>
+:root{color-scheme:light dark;--g:#14332b;--m:#7ed0ad}
+body{font:16px system-ui;margin:0 auto;padding:12px;max-width:40rem}
+h1{background:var(--g);color:#fff;margin:-12px -12px 12px;padding:16px;font-size:1.3rem}
+input,select,button,.b{font:inherit;padding:10px;border-radius:6px;border:1px solid #888;box-sizing:border-box}
+button,.b{display:inline-block;margin:3px 0}.main{background:var(--g);color:#fff;border-color:var(--m)}
+label{display:block;margin:8px 0}label input,select{width:100%}input[type=checkbox]{width:22px;height:22px}
+.row{display:flex;gap:10px;border-bottom:1px solid #8886;padding:10px 0;align-items:center}
+.row div{flex:1;min-width:0;overflow-wrap:anywhere}.row small{display:block;opacity:.7}
+.bar{display:flex;gap:8px}.bar>*{flex:1;text-align:center}#prev,#next{flex:0 0 56px}
+dialog{width:min(92vw,36rem)}img{max-width:100%}
+</style></head><body>
+<h1>Expenses</h1>
+<p class="bar"><button id="prev" aria-label="Previous month">‹</button><button id="period"></button><button id="next" aria-label="Next month">›</button></p>
+<p id="total"></p>
+<label>Operation <select id="filter"></select></label>
+<label><input id="all" type="checkbox"> Select all</label>
+<div id="actions" hidden><button id="setop">Set operation</button> <button id="pdf" class="main">Export PDF</button> <button id="remove">Not an expense</button></div>
+<div id="list"></div>
+<p id="status" role="status"></p>
+<p class="bar"><button class="main" id="add">+ Add</button><label class="b">Import<input id="files" type="file" accept="image/*,.pdf,.csv" multiple hidden></label></p>
+<details><summary>Backup and restore</summary><button id="backup">Back up data</button> <label class="b">Restore backup<input id="restore" type="file" accept=".json" hidden></label></details>
+<datalist id="ops"></datalist>
+<dialog id="when"><label>Month <input id="month" type="month"></label><p>Or a custom range</p><label>From <input id="from" type="date"></label><label>To <input id="to" type="date"></label>
+<button class="main" id="show">Show</button> <button id="back">Back to month</button></dialog>
+<dialog id="bulk"><label>Operation <input id="bulkop" list="ops"></label><button class="main" id="bulkok">Save</button> <button id="bulkno">Cancel</button></dialog>
+<dialog id="dlg">
+<label class="b main">Take receipt photo<input id="camera" type="file" accept="image/*" capture="environment" hidden></label> <label class="b">Choose photo<input id="receipt" type="file" accept="image/*" hidden></label>
+<p id="scan" role="status"></p>
+<label>Transaction date <input id="date" type="date"></label>
+<label>Transaction ID <input id="tid"></label>
+<label>Description <input id="desc"></label>
+<label>Amount £ (negative for a refund) <input id="amount" type="number" step="0.01"></label>
+<label>Operation <input id="tag" list="ops"></label>
+<label>Note <input id="note"></label>
+<img id="preview" alt="Receipt"><button id="norec">Remove receipt</button>
+<p><button class="main" id="ok">Save</button> <button id="cancel">Cancel</button> <button id="del">Not an expense</button></p>
+</dialog>
+<script src="tesseract.min.js"></script><script src="jspdf.umd.min.js"></script><script src="app.js"></script>
+</body></html>
