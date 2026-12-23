@@ -2,7 +2,7 @@ if(top!==self){document.body.textContent='';throw Error('framed')}
 const $=id=>document.getElementById(id);
 const MONTHS=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
 const ROW=/^(\d{1,2}) ?([A-Z0]{3}) (\d{1,2}) ?([A-Z0]{3}) (\d{8}) (.+?) (-?£?[\d,]*\d\.?\d{2})( ?CR)?$/i;
-let items=[],db,cur,rec,selected=new Set();
+let deps=[],items=[],db,cur,rec,selected=new Set();
 const say=t=>$('status').textContent=t;
 const iso=(y,m,d)=>`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
 const uk=s=>s.split('-').reverse().join('/');
@@ -13,10 +13,30 @@ const valid=s=>{const d=new Date(s+'T00:00Z');return /^\d{4}-\d\d-\d\d$/.test(s)
 const open=()=>new Promise((ok,no)=>{const r=indexedDB.open('expenses',1);r.onupgradeneeded=()=>r.result.createObjectStore('x',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 const tx=fn=>new Promise((ok,no)=>{const t=db.transaction('x','readwrite'),r=fn(t.objectStore('x'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>{say('Could not save. Your phone may be out of space.');no(t.error)}});
 const put=list=>tx(s=>{let r;for(const i of list)r=s.put(i);return r||s.count()});
-async function load(){items=await tx(s=>s.getAll());items.sort((a,b)=>b.date.localeCompare(a.date));render()}
+async function load(){const all=await tx(s=>s.getAll());deps=all.filter(x=>x.kind==='dep');items=all.filter(x=>x.kind!=='dep');items.sort((a,b)=>b.date.localeCompare(a.date));render()}
 
 let month=new Date().toLocaleDateString('en-CA').slice(0,7),range=null,op='*';
-function shown(){return items.filter(i=>!!i.removed===(op==='-')&&(range?(!range[0]||i.date>=range[0])&&(!range[1]||i.date<=range[1]):i.date.startsWith(month))&&(op==='*'||op==='-'||i.tag===op))}
+const CATS=['Misc','Subsistence','Evening Meal','Parking/Tolls','Train/Tube','Actual/Cover','Car Administration','Equipment - Admin','Equipment - Operational'];
+const cat=i=>i.cat||'Misc',capped=i=>cat(i)==='Subsistence'||cat(i)==='Evening Meal';
+const gbp=p=>'£'+(p/100).toFixed(2),total=l=>l.reduce((n,i)=>n+pence(i.amount),0);
+const dep=k=>deps.find(d=>d.key===k);
+function first(k){const l=items.filter(i=>i.dep===k),live=l.filter(i=>!i.removed);return(live.length?live:l).map(i=>i.date).sort()[0]}
+const eff=i=>!i.removed&&capped(i)&&dep(i.dep)?first(i.dep):i.date;
+const timed=d=>d&&d.mins!=null;
+function depName(d){const f=first(d.key),op=items.find(i=>i.dep===d.key&&i.date===f)?.tag;
+ return[new Date(f+'T12:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'}),timed(d)?`${Math.floor(d.mins/60)}h ${d.mins%60}m`:'duration not set',d.night&&'overnight',op].filter(Boolean).join(', ')}
+function whole(l){const k=new Set(l.filter(i=>!i.removed&&capped(i)&&dep(i.dep)).map(i=>i.dep));return[...new Set([...l,...items.filter(i=>!i.removed&&capped(i)&&k.has(i.dep))])]}
+function claim(l){l=l.filter(i=>!i.removed);const lines=[];let all=0,subS=0,subC=0,mealS=0,mealC=0;
+ for(const c of CATS){const x=l.filter(i=>cat(i)===c);if(x.length&&!capped(x[0])){all+=total(x);lines.push(`${c}: spent ${gbp(total(x))}, claim ${gbp(total(x))}`)}}
+ for(const k of new Set(l.filter(capped).map(i=>i.dep||''))){const x=l.filter(i=>capped(i)&&(i.dep||'')===k),d=dep(k);
+  const s=total(x.filter(i=>cat(i)==='Subsistence')),m=total(x.filter(i=>cat(i)==='Evening Meal'));subS+=s;mealS+=m;
+  if(!timed(d)){lines.push(`CHECK ${d?depName(d):'No deployment'}: ${gbp(s+m)} spent, not in claim`);continue}
+  const meal=d.night?Math.max(0,Math.min(m,2600)):0;let max=d.mins>=720?1800:d.mins>=600?1310:d.mins>=300?730:0;if(meal&&max===1800)max=1310;
+  const sub=Math.max(0,Math.min(s,max));subC+=sub;mealC+=meal;
+  lines.push(`Deployment ${depName(d)}: `+[s&&`Subsistence spent ${gbp(s)}, claim ${gbp(sub)}`,m&&`Evening Meal spent ${gbp(m)}, claim ${gbp(meal)}${d.night?'':' (no overnight stay)'}`].filter(Boolean).join('; '))}
+ if(subS)lines.push(`Subsistence total: spent ${gbp(subS)}, claim ${gbp(subC)}`);if(mealS)lines.push(`Evening Meal total: spent ${gbp(mealS)}, claim ${gbp(mealC)}`);
+ return{lines,pence:all+subC+mealC}}
+function shown(){return items.filter(i=>!!i.removed===(op==='-')&&(range?(!range[0]||eff(i)>=range[0])&&(!range[1]||eff(i)<=range[1]):eff(i).startsWith(month))&&(op==='*'||op==='-'||i.tag===op))}
 const chosen=()=>shown().filter(i=>selected.has(i.key));
 const money=l=>'£'+(l.reduce((n,i)=>n+pence(i.amount),0)/100).toFixed(2);
 function render(){
@@ -32,11 +52,12 @@ function render(){
   c.onchange=()=>{c.checked?selected.add(i.key):selected.delete(i.key);sum()};
   const d=document.createElement('div');d.textContent=i.desc;
   const twin=items.some(o=>!o.removed&&o.key!==i.key&&o.date===i.date&&pence(o.amount)===pence(i.amount));
-  const s=document.createElement('small');s.textContent=[uk(i.date),i.tag||'⚠ No operation',i.receipt&&'📎',i.check&&'check amount',twin&&'possible duplicate'].filter(Boolean).join(', ');d.append(s);d.onclick=()=>edit(i);
+  const s=document.createElement('small');s.textContent=[uk(i.date),i.tag||'⚠ No operation',cat(i),!i.removed&&capped(i)&&!timed(dep(i.dep))&&'⚠ needs deployment duration',i.receipt&&'📎',i.check&&'check amount',twin&&'possible duplicate'].filter(Boolean).join(', ');d.append(s);d.onclick=()=>edit(i);
   const v=document.createElement('b');v.textContent='£'+i.amount.toFixed(2);r.append(c,d,v);$('list').append(r)}
  sum()}
-function sum(){const l=shown(),c=chosen();$('total').textContent=`${l.length} expenses, ${money(l)}`+(c.length?`. ${c.length} selected, ${money(c)}`:'');
- $('actions').hidden=!c.length;$('setop').hidden=$('pdf').hidden=op==='-';$('remove').textContent=op==='-'?'Restore':'Not an expense';$('all').checked=!!l.length&&c.length===l.length}
+function sum(){const l=shown(),c=chosen();$('total').textContent=`${l.length} expenses, spent ${money(l)}, claimable ${gbp(claim(whole(l)).pence)}`+(c.length?`. ${c.length} selected, claimable ${gbp(claim(whole(c)).pence)}`:'');
+ $('summary').textContent=claim(whole(c.length?c:l)).lines.join('\n');
+ $('actions').hidden=!c.length;$('setdep').hidden=$('setop').hidden=$('pdf').hidden=op==='-';$('remove').textContent=op==='-'?'Restore':'Not an expense';$('all').checked=!!l.length&&c.length===l.length}
 const step=n=>{const [y,m]=month.split('-').map(Number),d=new Date(y,m-1+n,1);selected.clear();month=iso(d.getFullYear(),d.getMonth()+1,1).slice(0,7);render()};
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
 $('period').onclick=()=>{$('month').value=month;$('when').showModal()};
@@ -50,13 +71,25 @@ $('bulkok').onclick=async()=>{const t=$('bulkop').value.trim(),l=chosen();l.forE
 async function setRemoved(list,v){list.forEach(i=>i.removed=v);await put(list);selected.clear();await load();say(v?`Removed ${list.length}. To undo, choose Removed in the Operation filter.`:`Restored ${list.length}.`)}
 $('remove').onclick=()=>setRemoved(chosen(),op!=='-');
 
+// deployments
+$('cat').replaceChildren(...CATS.map(c=>new Option(c,c)));
+function fillDep(){const d=dep($('dsel').value);$('hrs').value=timed(d)?Math.floor(d.mins/60):'';$('mins').value=timed(d)?d.mins%60:0;$('night').checked=!!d?.night;$('dfields').hidden=!$('dsel').value}
+function depBox(slot,k){$(slot).append($('depbox'));$('dsel').replaceChildren(new Option('No deployment yet',''),new Option('New deployment','new'),...deps.filter(d=>first(d.key)).sort((a,b)=>first(b.key).localeCompare(first(a.key))).map(d=>new Option(depName(d),d.key)));$('dsel').value=dep(k)?k:'';fillDep()}
+$('dsel').onchange=fillDep;
+async function saveDep(){const v=$('dsel').value;if(!v)return'';const key=v==='new'?crypto.randomUUID():v,h=$('hrs').value,m=+$('mins').value;
+ await put([{key,kind:'dep',date:'',mins:h===''&&!m?null:Math.max(0,Math.floor(+h))*60+m,night:$('night').checked}]);return key}
+const showDep=()=>$('depbox').hidden=!capped({cat:$('cat').value});$('cat').onchange=showDep;
+$('setdep').onclick=()=>{if(!chosen().some(capped))return say('Set the category to Subsistence or Evening Meal first.');depBox('depslot');$('depbox').hidden=false;$('depdlg').showModal()};
+$('depno').onclick=()=>$('depdlg').close();
+$('depok').onclick=async()=>{const l=chosen().filter(capped),k=await saveDep();l.forEach(i=>i.dep=k);await put(l);$('depdlg').close();selected.clear();await load();say(`Linked ${l.length} expenses.`)};
+
 // add and edit
 async function shrink(file){const img=await createImageBitmap(file),k=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');
  c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.8)}
 function showRec(){$('preview').hidden=$('norec').hidden=!rec;if(rec)$('preview').src=rec}
 let job=0;
 function edit(i){cur=i;job++;rec=i.receipt||null;for(const [f,k] of [['date','date'],['tid','id'],['desc','desc'],['amount','amount'],['tag','tag'],['note','note']])$(f).value=i[k]??'';
- $('camera').value=$('receipt').value='';$('scan').textContent='';$('ok').disabled=false;$('del').hidden=!i.key;$('del').textContent=i.removed?'Restore':'Not an expense';showRec();$('dlg').showModal()}
+ $('camera').value=$('receipt').value='';$('scan').textContent='';$('ok').disabled=false;$('del').hidden=!i.key;$('del').textContent=i.removed?'Restore':'Not an expense';showRec();$('cat').value=cat(i);depBox('dephome',i.dep);showDep();$('dlg').showModal()}
 $('add').onclick=()=>edit({});
 function readReceipt(lines){const l=lines.map(x=>x.trim()).filter(Boolean),out={};
  const nums=x=>[...x.matchAll(/(\d{1,3}(?:,\d{3})+|\d+) ?\. ?(\d{2})(?![\d.\/-])/g)].map(m=>+(m[1].replace(/,/g,'')+'.'+m[2]));
@@ -79,7 +112,8 @@ $('ok').onclick=async()=>{const amount=parseFloat($('amount').value),date=$('dat
  if(!valid(date)||!desc||!Number.isFinite(amount))return alert('Add a date, description and amount.');
  if(!cur.key&&items.some(i=>!i.removed&&pence(i.amount)===pence(amount)&&Math.abs(new Date(i.date)-new Date(date))<=3*864e5)&&!confirm('An expense with this amount is already saved within 3 days. Save another?'))return;
  $('ok').disabled=true;
- await put([{src:cur.src,removed:cur.removed,key:cur.key||crypto.randomUUID(),date,id:$('tid').value.trim(),desc,amount:pence(amount)/100,tag:$('tag').value.trim(),note:$('note').value.trim(),receipt:rec}]);
+ const k=capped({cat:$('cat').value})?await saveDep():'';
+ await put([{cat:$('cat').value,dep:k,src:cur.src,removed:cur.removed,key:cur.key||crypto.randomUUID(),date,id:$('tid').value.trim(),desc,amount:pence(amount)/100,tag:$('tag').value.trim(),note:$('note').value.trim(),receipt:rec}]);
  $('dlg').close();if(!range)month=date.slice(0,7);load()};
 $('del').onclick=async()=>{$('dlg').close();await setRemoved([cur],!cur.removed)};
 
@@ -126,26 +160,29 @@ $('files').onchange=async()=>{let added=0,skipped=0,bad=[];
  }catch(e){say('Import failed: '+(e.message||e))}$('files').value=''};
 
 // PDF report
-$('pdf').onclick=()=>{const l=chosen().sort((a,b)=>a.date.localeCompare(b.date));if(!l.length)return say('Tick the expenses to export first.');
+$('pdf').onclick=()=>{const picked=chosen(),l=whole(picked).sort((a,b)=>a.date.localeCompare(b.date));if(!l.length)return say('Tick the expenses to export first.');
+ const months=new Set(l.map(i=>eff(i).slice(0,7))),suggest=months.size===1?'Expenses '+new Date([...months][0]+'-15').toLocaleDateString('en-GB',{month:'long',year:'numeric'}):`Expenses ${l[0].date} to ${l.at(-1).date}`;
+ let name=prompt('Name the PDF',suggest);if(name===null)return;name=name.replace(/[\\/:*?"<>|]/g,'-').trim()||suggest;const sums=claim(l);
+ if(l.length>picked.length)say(`Added ${l.length-picked.length} more from the same deployment.`);
  const d=new jspdf.jsPDF();let y=15;
  const plain=t=>t.replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-').replace(/[^\x20-\x7e\xa0-\xff]/g,'?');
  const line=(t,s=10)=>{d.setFontSize(s);for(const p of d.splitTextToSize(plain(t),180)){if(y>282){d.addPage();y=15}d.text(p,15,y);y+=s*.5}};
- line('Expense report',16);line(`Transactions ${uk(l[0].date)} to ${uk(l.at(-1).date)}`);line(`${l.length} items, total ${money(l)}`,12);y+=2;
+ line('Expense report',16);line(`Transactions ${uk(l[0].date)} to ${uk(l.at(-1).date)}`);line(`${l.length} items, spent ${money(l)}, claimable ${gbp(sums.pence)}`,12);y+=2;sums.lines.forEach(t=>line(t));y+=3;line('Spent per operation',11);
  for(const t of new Set(l.map(i=>i.tag)))line(`${t||'No operation'}: ${money(l.filter(i=>i.tag===t))}`);y+=4;
  l.forEach((i,n)=>{if(y>260){d.addPage();y=15}line(`${n+1}. ${uk(i.date)}   £${i.amount.toFixed(2)}${i.receipt?'   (receipt attached)':''}`,11);
-  line(i.desc);line(`ID: ${i.id||'none'}   Operation: ${i.tag||'none'}`);if(i.note)line('Note: '+i.note);y+=4});
+  line(i.desc);line(`ID: ${i.id||'none'}   Operation: ${i.tag||'none'}`);line(`Category: ${cat(i)}${capped(i)&&dep(i.dep)?'   Deployment: '+depName(dep(i.dep)):''}`);if(i.note)line('Note: '+i.note);y+=4});
  l.forEach((i,n)=>{if(!i.receipt)return;d.addPage();y=15;line(`Receipt ${n+1}: ${uk(i.date)}, £${i.amount.toFixed(2)}, ${i.desc}`);
   const p=d.getImageProperties(i.receipt),k=Math.min(180/p.width,250/p.height);d.addImage(i.receipt,'JPEG',15,y+3,p.width*k,p.height*k)});
- d.save(`expenses-${new Date().toLocaleDateString('en-CA')}.pdf`)};
+ d.save(name+'.pdf')};
 
 // backup
-$('backup').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(items)],{type:'application/json'}));
+$('backup').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify([...items,...deps])],{type:'application/json'}));
  a.download=`expenses-backup-${new Date().toLocaleDateString('en-CA')}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)};
 $('restore').onchange=async()=>{try{const l=JSON.parse(await $('restore').files[0].text());
-  if(!Array.isArray(l)||!l.every(i=>i&&typeof i.key==='string'&&i.key&&valid(i.date)&&typeof i.desc==='string'&&Number.isFinite(i.amount)))throw 0;
+  if(!Array.isArray(l)||!l.every(i=>i&&typeof i.key==='string'&&i.key&&(i.kind==='dep'||valid(i.date)&&typeof i.desc==='string'&&Number.isFinite(i.amount))))throw 0;
   if(items.length&&!confirm('Restoring overwrites newer changes to the same expenses. Continue?'))return $('restore').value='';
   const str=v=>typeof v==='string'?v:'';
-  await put(l.map(i=>({key:i.key,date:i.date,desc:i.desc,amount:i.amount,id:str(i.id),tag:str(i.tag),note:str(i.note),src:str(i.src),removed:!!i.removed,check:!!i.check,receipt:/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(i.receipt)?i.receipt:null})));say(`Restored ${l.length} expenses.`);load()}catch{say('That file is not an Expenses backup.')}$('restore').value=''};
+  await put(l.map(i=>i.kind==='dep'?{key:i.key,kind:'dep',date:'',mins:Number.isInteger(i.mins)&&i.mins>=0?i.mins:null,night:!!i.night}:({cat:CATS.includes(i.cat)?i.cat:'Misc',dep:str(i.dep),key:i.key,date:i.date,desc:i.desc,amount:i.amount,id:str(i.id),tag:str(i.tag),note:str(i.note),src:str(i.src),removed:!!i.removed,check:!!i.check,receipt:/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(i.receipt)?i.receipt:null})));say(`Restored ${l.filter(i=>i.kind!=='dep').length} expenses.`);load()}catch{say('That file is not an Expenses backup.')}$('restore').value=''};
 
 (async()=>{db=await open();await load();navigator.storage?.persist?.();
  if('serviceWorker'in navigator){await navigator.serviceWorker.register('sw.js').catch(()=>{});await navigator.serviceWorker.ready;say('Ready, and saved for offline use.')}})();
