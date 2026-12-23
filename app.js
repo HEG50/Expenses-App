@@ -31,7 +31,7 @@ function claim(l){l=l.filter(i=>!i.removed);const lines=[];let all=0,subS=0,subC
  for(const k of new Set(l.filter(capped).map(i=>i.dep||''))){const x=l.filter(i=>capped(i)&&(i.dep||'')===k),d=dep(k);
   const s=total(x.filter(i=>cat(i)==='Subsistence')),m=total(x.filter(i=>cat(i)==='Evening Meal'));subS+=s;mealS+=m;
   if(!timed(d)){lines.push(`CHECK ${d?depName(d):'No deployment'}: ${gbp(s+m)} spent, not in claim`);continue}
-  const meal=d.night?Math.max(0,Math.min(m,2600)):0;let max=d.mins>=720?1800:d.mins>=600?1310:d.mins>=300?730:0;if(meal&&max===1800)max=1310;
+  const meal=d.night?Math.max(0,Math.min(m,2600)):0;let max=d.mins>720?1800:d.mins>600?1310:d.mins>=300?730:0;if(meal&&max===1800)max=1310;
   const sub=Math.max(0,Math.min(s,max));subC+=sub;mealC+=meal;
   lines.push(`Deployment ${depName(d)}: `+[s&&`Subsistence spent ${gbp(s)}, claim ${gbp(sub)}`,m&&`Evening Meal spent ${gbp(m)}, claim ${gbp(meal)}${d.night?'':' (no overnight stay)'}`].filter(Boolean).join('; '))}
  if(subS)lines.push(`Subsistence total: spent ${gbp(subS)}, claim ${gbp(subC)}`);if(mealS)lines.push(`Evening Meal total: spent ${gbp(mealS)}, claim ${gbp(mealC)}`);

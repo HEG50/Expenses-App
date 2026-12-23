@@ -38,7 +38,7 @@ dialog{width:min(92vw,36rem)}img{max-width:100%}
 <label>Description <input id="desc"></label>
 <label>Amount £ (negative for a refund) <input id="amount" type="number" step="0.01"></label>
 <label>Category <select id="cat"></select></label>
-<div id="dephome"><div id="depbox"><label>Deployment <select id="dsel"></select></label><div id="dfields"><label>Hours (leave blank if not known) <input id="hrs" type="number" min="0" step="1" inputmode="numeric"></label><label>Minutes (round down) <select id="mins"><option value="0">00</option><option>15</option><option>30</option><option>45</option></select></label><label><input id="night" type="checkbox"> Overnight stay</label><small>Changes apply to every expense in this deployment.</small></div></div></div>
+<div id="dephome"><div id="depbox"><label>Deployment <select id="dsel"></select></label><div id="dfields"><label>Hours (leave blank if not known) <input id="hrs" type="number" min="0" step="1" inputmode="numeric"></label><label>Minutes (round down, but if just over 10 or 12 hours pick 15) <select id="mins"><option value="0">00</option><option>15</option><option>30</option><option>45</option></select></label><label><input id="night" type="checkbox"> Overnight stay</label><small>Changes apply to every expense in this deployment.</small></div></div></div>
 <label>Operation <input id="tag" list="ops"></label>
 <label>Note <input id="note"></label>
 <img id="preview" alt="Receipt"><button id="norec">Remove receipt</button>
